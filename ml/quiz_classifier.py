@@ -1,0 +1,218 @@
+#!/usr/bin/env python
+"""Akurasi model klasifikasi soal QuizBot: base model vs seleksi fitur chi-kuadrat.
+
+Ini satu-satunya model yang dilatih di proyek ini. Tugasnya: dari teks soal yang
+dihasilkan aplikasi, tebak bidang studinya. Dua angka akurasi yang dicetak:
+
+    base model      : pengklasifikasi linear memakai seluruh fitur TF-IDF
+    seleksi fitur   : pengklasifikasi yang sama, hanya memakai kata terpilih chi-kuadrat
+
+Teknik pendukung yang dipakai (dan hanya ini):
+    TF-IDF kata            mengubah teks soal menjadi fitur berbobot
+    seleksi chi-kuadrat    memilih kata paling informatif; jumlahnya ditentukan cross-validation
+    LinearSVC              pengklasifikasi linear dengan class_weight='balanced'
+    StratifiedGroupKFold   evaluasi: stratifikasi kelas + soal dari satu permintaan AI tidak
+                           boleh terbelah antara data latih dan data uji
+
+Pemakaian:
+    python ml/quiz_classifier.py --csv ml/dataset.csv
+
+Keluaran: dua baris akurasi di layar, plus ml/hasil-klasifikasi.json dan
+ml/hasil-klasifikasi-fitur.txt sebagai bahan naskah/laporan.
+"""
+
+import argparse
+import csv
+import json
+import os
+from collections import Counter
+
+import numpy as np
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_selection import SelectKBest, chi2
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
+from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.pipeline import Pipeline
+from sklearn.svm import LinearSVC
+
+
+def load_dataset(path):
+    """Baca CSV hasil ml/build-dataset.js: kolom text, label, group."""
+    texts, labels, groups = [], [], []
+    with open(path, newline='', encoding='utf-8') as handle:
+        for row in csv.DictReader(handle):
+            texts.append(row['text'])
+            labels.append(row['label'])
+            groups.append(row['group'] if row.get('group') else row['label'])
+    return texts, np.array(labels), np.array(groups)
+
+
+def build_vectorizer(max_features, min_df):
+    return TfidfVectorizer(max_features=max_features, min_df=min_df, ngram_range=(1, 1), sublinear_tf=True)
+
+
+def build_pipeline(k, seed):
+    """k = jumlah fitur chi-kuadrat yang dipakai, atau None untuk memakai seluruh fitur."""
+    steps = []
+    if k is not None:
+        steps.append(('select', SelectKBest(chi2, k=k)))
+    steps.append(('clf', LinearSVC(C=1.0, class_weight='balanced', random_state=seed, max_iter=5000)))
+    return Pipeline(steps)
+
+
+def feasible_folds(labels, groups, requested):
+    """Lipatan dibatasi oleh kelas dengan grup permintaan paling sedikit."""
+    per_class = {}
+    for label, group in zip(labels, groups):
+        per_class.setdefault(label, set()).add(group)
+    smallest = min(len(value) for value in per_class.values())
+    return max(2, min(requested, smallest))
+
+
+def evaluate(k, X, y, groups, folds, seed):
+    """Akurasi dan macro-F1 lintas lipatan untuk satu konfigurasi fitur."""
+    splitter = StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=seed)
+    accuracies, macro_f1s, baselines = [], [], []
+    for train_index, test_index in splitter.split(X, y, groups):
+        model = build_pipeline(k, seed).fit(X[train_index], y[train_index])
+        prediction = model.predict(X[test_index])
+        accuracies.append(accuracy_score(y[test_index], prediction))
+        macro_f1s.append(f1_score(y[test_index], prediction, average='macro'))
+        majority = Counter(y[train_index]).most_common(1)[0][0]
+        baselines.append(float(np.mean(y[test_index] == majority)))
+    return {
+        'k': k,
+        'features': int(X.shape[1] if k is None else min(k, X.shape[1])),
+        'accuracy': float(np.mean(accuracies)),
+        'accuracyStd': float(np.std(accuracies)),
+        'macroF1': float(np.mean(macro_f1s)),
+        'macroF1Std': float(np.std(macro_f1s)),
+        'majorityBaseline': float(np.mean(baselines)),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Dua akurasi: base model vs seleksi fitur chi-kuadrat.')
+    parser.add_argument('--csv', default='ml/dataset.csv')
+    parser.add_argument('--out', default='ml/hasil-klasifikasi.json')
+    parser.add_argument('--features-out', default=None)
+    parser.add_argument('--candidates', type=int, nargs='*', default=[300, 1000, 1500],
+                        help='jumlah fitur chi-kuadrat yang diuji (base selalu seluruh fitur)')
+    parser.add_argument('--folds', type=int, default=3)
+    parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--max-features', type=int, default=2000)
+    parser.add_argument('--min-df', type=int, default=2)
+    parser.add_argument('--top-words', type=int, default=8)
+    parser.add_argument('--verbose', action='store_true',
+                        help='tambah tabel semua konfigurasi (bawaan: cetak dua baris akurasi saja)')
+    args = parser.parse_args()
+
+    if not args.features_out:
+        args.features_out = args.out.replace('.json', '-fitur.txt')
+
+    texts, y, groups = load_dataset(args.csv)
+    vectorizer = build_vectorizer(args.max_features, args.min_df)
+    X = vectorizer.fit_transform(texts)
+    vocabulary = np.array(vectorizer.get_feature_names_out())
+    total_features = X.shape[1]
+
+    folds = feasible_folds(y, groups, args.folds)
+    if args.verbose:
+        print(f'Data: {X.shape[0]} soal, {len(set(y))} kelas, {total_features} fitur kata, '
+              f'{folds} lipatan sadar grup.')
+
+    grid = list(dict.fromkeys(min(candidate, total_features) for candidate in args.candidates))
+    trials = [evaluate(None, X, y, groups, folds, args.seed)]
+    trials += [evaluate(k, X, y, groups, folds, args.seed) for k in grid]
+    trials = [trial for trial in trials if trial['features'] > 0]
+    base = trials[0]
+    selection_trials = trials[1:]
+    best = max(selection_trials, key=lambda trial: trial['macroF1']) if selection_trials else base
+    # Aturan pemilihan: kalau selisih akurasi masih di dalam simpangan baku (setara secara
+    # statistik), pilih konfigurasi dengan fitur lebih sedikit.
+    tie_limit = max(base['accuracyStd'], best['accuracyStd'])
+    recommended = 'selected' if best['accuracy'] >= base['accuracy'] - tie_limit else 'base'
+    gap = f'{base["accuracy"] - best["accuracy"]:.4f}'.replace('.', ',')
+    limit = f'{tie_limit:.4f}'.replace('.', ',')
+    if recommended == 'selected':
+        reason = f'akurasi setara (selisih {gap} masih di dalam simpangan baku ± {limit}) dengan fitur jauh lebih sedikit'
+    else:
+        reason = f'akurasi seleksi lebih rendah di luar simpangan baku (selisih {gap} > ± {limit})'
+
+    if args.verbose:
+        print('')
+        header = f'{"Konfigurasi":<30}{"Fitur":>8}{"Akurasi":>20}{"Macro-F1":>20}'
+        print(header)
+        print('-' * len(header))
+        for trial in trials:
+            name = 'Base: seluruh fitur' if trial['k'] is None else f'Chi-kuadrat top-{trial["k"]}'
+            accuracy = f'{trial["accuracy"]:.4f} ± {trial["accuracyStd"]:.4f}'
+            macro = f'{trial["macroF1"]:.4f} ± {trial["macroF1Std"]:.4f}'
+            print(f'{name:<30}{trial["features"]:>8}{accuracy:>20}{macro:>20}')
+        print('')
+
+    # Prediksi di luar lipatan untuk matriks konfusi dan laporan per kelas.
+    best_k = best['k'] if recommended == 'selected' else None
+    splitter = StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=args.seed)
+    prediction = np.empty(len(y), dtype=object)
+    for train_index, test_index in splitter.split(X, y, groups):
+        model = build_pipeline(best_k, args.seed).fit(X[train_index], y[train_index])
+        prediction[test_index] = model.predict(X[test_index])
+    labels = sorted(set(y.tolist()))
+    report = classification_report(y, prediction, labels=labels, output_dict=True, zero_division=0)
+    matrix = confusion_matrix(y, prediction, labels=labels)
+
+    # Kata terpilih + kata paling berpengaruh per kelas (bobot model linear).
+    final = build_pipeline(best['k'], args.seed).fit(X, y)
+    if 'select' in final.named_steps:
+        selected = vocabulary[final.named_steps['select'].get_support()]
+    else:
+        selected = vocabulary
+    coefficients = final.named_steps['clf'].coef_
+    if coefficients.shape[1] != len(selected):
+        raise SystemExit('Jumlah bobot model tidak cocok dengan jumlah fitur terpilih.')
+    top_words = {}
+    for index, label in enumerate(labels):
+        weights = coefficients[index] if coefficients.shape[0] > 1 else coefficients[0]
+        top_words[label] = [str(word) for word in selected[np.argsort(weights)[::-1][:args.top_words]]]
+
+    with open(args.features_out, 'w', encoding='utf-8') as handle:
+        handle.write(f'Akurasi Base Model ( {total_features} fitur): {base["accuracy"]:.4f}\n')
+        handle.write(f'Akurasi Seleksi Fitur ( {best["features"]} fitur): {best["accuracy"]:.4f}\n')
+        handle.write(f'Fitur terpilih: {len(selected)} kata, urut abjad:\n')
+        for word in sorted(str(word) for word in selected):
+            handle.write(f'{word}\n')
+
+    result = {
+        'dataset': args.csv,
+        'model': 'LinearSVC',
+        'selection': 'chi2 (SelectKBest)',
+        'rows': int(X.shape[0]),
+        'vocabulary': int(total_features),
+        'folds': int(folds),
+        'seed': args.seed,
+        'labels': labels,
+        'base': base,
+        'selected': best,
+        'recommended': recommended,
+        'recommendedReason': reason,
+        'trials': trials,
+        'perClass': report,
+        'confusionMatrix': matrix.tolist(),
+        'selectedFeatures': [str(word) for word in sorted(selected)],
+        'topWords': top_words,
+    }
+    with open(args.out, 'w', encoding='utf-8') as handle:
+        json.dump(result, handle, indent=2, ensure_ascii=False)
+
+    print(f'Akurasi Base Model ( {total_features} fitur): {base["accuracy"]:.4f}')
+    print(f'Akurasi Seleksi Fitur ( {best["features"]} fitur): {best["accuracy"]:.4f}')
+    if args.verbose:
+        print(f'\nDirekomendasikan: {"seleksi chi-kuadrat" if recommended == "selected" else "base (seluruh fitur)"} '
+              f'| {reason}')
+        print(f'Baseline kelas terbanyak: {base["majorityBaseline"]:.4f}')
+        print(f'JSON: {args.out} | fitur: {args.features_out}')
+
+
+if __name__ == '__main__':
+    main()

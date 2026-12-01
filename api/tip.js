@@ -1,4 +1,5 @@
 const {askGemini, sendError} = require('../lib/gemini');
+const {TIP_SYSTEM, tipPrompt} = require('../lib/prompts');
 
 module.exports = async (request, response)=>{
   if(request.method !== 'POST'){
@@ -23,8 +24,8 @@ module.exports = async (request, response)=>{
 
   try{
     const tip = await askGemini(
-      'Berikan satu tips belajar yang singkat, maksimal dua kalimat, dalam bahasa Indonesia dengan nada suportif.',
-      `Mahasiswa mengerjakan kuis topik "${topic.trim()}" dan mendapat skor ${score} dari ${total}. Berikan tips belajar untuk membantunya memahami topik tersebut.`
+      TIP_SYSTEM,
+      tipPrompt(topic.trim(), score, total)
     );
     response.status(200).json({tip:tip.trim()});
   }catch(error){

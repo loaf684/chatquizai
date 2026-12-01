@@ -8,6 +8,11 @@
   },
   "scripts": {
     "dev": "node scripts/dev-server.js",
-    "start": "node scripts/dev-server.js"
+    "start": "node scripts/dev-server.js",
+    "eval": "node eval/run-eval.js",
+    "dataset": "node ml/build-dataset.js",
+    "klasifikasi": "python ml/quiz_classifier.py",
+    "naskah": "python ml/build_naskah.py",
+    "test": "node --test eval/"
   }
 }

@@ -1,7 +1,5 @@
 const {askGemini, parseQuestions, sendError} = require('../lib/gemini');
-
-const QUESTION_COUNTS = [5, 10, 15];
-const DIFFICULTIES = ['Mudah', 'Sedang', 'Sulit'];
+const {QUESTION_COUNTS, DIFFICULTIES, questionSystem, questionPrompt} = require('../lib/prompts');
 
 module.exports = async (request, response)=>{
   if(request.method !== 'POST'){
@@ -23,8 +21,8 @@ module.exports = async (request, response)=>{
 
   try{
     const content = await askGemini(
-      `Kamu adalah pembuat soal kuis berbahasa Indonesia. Hasilkan tepat ${count} soal pilihan ganda tingkat mahasiswa dengan tingkat kesulitan ${difficulty.toLowerCase()}. Setiap soal hanya memiliki satu jawaban benar dan tepat 4 opsi.`,
-      `Buat soal tentang topik berikut: ${topic.trim()}. Tingkat kesulitan: ${difficulty}. Balas sebagai objek JSON dengan format {"questions":[{"q":"pertanyaan","opts":["opsi1","opsi2","opsi3","opsi4"],"a":0,"explain":"penjelasan singkat"}]}. Hasilkan tepat ${count} soal. Nilai a adalah indeks jawaban benar, mulai dari 0.`,
+      questionSystem(count, difficulty),
+      questionPrompt(topic.trim(), count, difficulty),
       true
     );
     response.status(200).json({questions:parseQuestions(content, count)});
