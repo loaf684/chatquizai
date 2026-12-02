@@ -74,10 +74,12 @@ The project's own accuracy lives in two places, and they measure different thing
 
 ```bash
 node ml/build-dataset.js --in eval/hasil.json --label domain   # -> ml/dataset.csv
-pip install scikit-learn numpy
-python ml/quiz_classifier.py --csv ml/dataset.csv               # -> ml/hasil-klasifikasi.json
-python ml/build_naskah.py                                       # -> docs/naskah-akurasi.pdf
+pip install scikit-learn numpy matplotlib
+python ml/quiz_classifier.py --csv ml/dataset.csv               # -> ml/hasil-klasifikasi.json + ml/figures/*.png
+python ml/build_naskah.py                                       # -> docs/naskah-akurasi.pdf (charts embedded)
 ```
+
+The classifier also writes three figures to `ml/figures/`: accuracy versus feature count (with the majority-class baseline), the confusion matrix, and precision/recall/F1 per class. `build_naskah.py` embeds them into the report, so the numbers and the charts always come from the same run. Use `--no-figures` to skip chart generation.
 
 Result: base model **0.9730 ± 0.0108** accuracy with all 2000 words, selected model **0.9709 ± 0.0180** with 1000 words (macro-F1 0.9722), against a 0.2989 majority-class baseline, in about one second. Report material: `docs/naskah-akurasi.pdf`.
 

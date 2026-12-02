@@ -11,14 +11,17 @@ Semua angka dibaca dari ml/hasil-klasifikasi.json.
 
 import argparse
 import json
+import os
 from datetime import datetime
 
+from PIL import Image as PILImage
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.platypus import (
+    Image,
     KeepTogether,
     PageBreak,
     Paragraph,
@@ -92,6 +95,20 @@ def kpi_strip(items):
     return table
 
 
+def figure_block(path, width_cm, caption):
+    """Gambar grafik + keterangan, ukuran tinggi dihitung dari rasio asli file."""
+    if not os.path.exists(path):
+        return []
+    with PILImage.open(path) as image:
+        ratio = image.height / image.width
+    width = width_cm * cm
+    return [KeepTogether([
+        Image(path, width=width, height=width * ratio),
+        Spacer(1, 4),
+        Paragraph(caption, CAPTION),
+    ])]
+
+
 def footer(canvas, doc):
     canvas.saveState()
     canvas.setStrokeColor(LINE)
@@ -107,6 +124,7 @@ def footer(canvas, doc):
 def main():
     parser = argparse.ArgumentParser(description='Buat naskah penjelasan akurasi (PDF).')
     parser.add_argument('--result', default='ml/hasil-klasifikasi.json')
+    parser.add_argument('--figures-dir', default='ml/figures')
     parser.add_argument('--out', default='docs/naskah-akurasi.pdf')
     args = parser.parse_args()
 
@@ -204,17 +222,37 @@ def main():
         f'<font face="Courier" size="8">{", ".join(result["selectedFeatures"][:18])}</font>. '
         f'Daftar lengkap {features_used} kata ada di lampiran.', BODY))
 
-    story.append(Paragraph('4. Catatan', HEADING))
+    story.append(Paragraph('4. Visualisasi hasil', HEADING))
     story.append(Paragraph(
-        f'Data berasal dari soal yang dihasilkan aplikasi QuizBot sendiri ({rows} soal dari 35 topik dan '
-        f'3 tingkat kesulitan), bukan dataset pihak ketiga. Angka pada naskah ini dapat dibuat ulang dengan '
-        f'<font face="Courier" size="8">python ml/quiz_classifier.py --csv ml/dataset.csv</font> lalu '
-        f'<font face="Courier" size="8">python ml/build_naskah.py</font>.', BODY))
-    story.append(Paragraph(
-        f'Keterbatasan yang perlu disebut: jumlah data masih kecil, jumlah kata terpilih ditentukan dari beberapa '
-        f'kandidat sehingga angkanya sedikit optimistis, dan akurasi ini milik model klasifikasi pendukung, bukan '
-        f'milik model bahasa Gemini. Kualitas soal yang dihasilkan AI diukur terpisah di '
-        f'<font face="Courier" size="8">eval/hasil.md</font> (akurasi format dan konsistensi kunci jawaban).', BODY))
+        'Ketiga grafik berikut dibuat otomatis oleh <font face="Courier" size="8">ml/quiz_classifier.py</font> '
+        'dari hasil pengujian, jadi angkanya selalu sama dengan tabel di atas.', BODY))
+    for path, width, caption in [
+        ('akurasi-vs-jumlah-kata.png', 15.0,
+         '<b>Gambar 1.</b> Akurasi menurut jumlah kata yang dipakai. Garis putus-putus merah adalah batas kalau '
+         'model hanya menebak kelas terbanyak. Garis error di tiap batang menunjukkan naik-turun antar lipatan.'),
+        ('matriks-konfusi.png', 11.5,
+         '<b>Gambar 2.</b> Matriks konfusi: baris adalah bidang sebenarnya, kolom adalah tebakan model. Angka besar '
+         'di diagonal berarti tebakan tepat; angka di luar diagonal menunjukkan bidang yang tertukar.'),
+        ('per-bidang.png', 15.0,
+         '<b>Gambar 3.</b> Precision, recall, dan F1 untuk setiap bidang. Ketiganya penting karena jumlah soal tiap '
+         'bidang tidak sama, sehingga akurasi saja bisa menutupi bidang yang jarang muncul.'),
+    ]:
+        for element in figure_block(os.path.join(args.figures_dir, path), width, caption):
+            story.append(element)
+
+    story.append(KeepTogether([
+        Paragraph('5. Catatan', HEADING),
+        Paragraph(
+            f'Data berasal dari soal yang dihasilkan aplikasi QuizBot sendiri ({rows} soal dari 35 topik dan '
+            f'3 tingkat kesulitan), bukan dataset pihak ketiga. Angka pada naskah ini dapat dibuat ulang dengan '
+            f'<font face="Courier" size="8">python ml/quiz_classifier.py --csv ml/dataset.csv</font> lalu '
+            f'<font face="Courier" size="8">python ml/build_naskah.py</font>.', BODY),
+        Paragraph(
+            f'Keterbatasan yang perlu disebut: jumlah data masih kecil, jumlah kata terpilih ditentukan dari beberapa '
+            f'kandidat sehingga angkanya sedikit optimistis, dan akurasi ini milik model klasifikasi pendukung, bukan '
+            f'milik model bahasa Gemini. Kualitas soal yang dihasilkan AI diukur terpisah di '
+            f'<font face="Courier" size="8">eval/hasil.md</font> (akurasi format dan konsistensi kunci jawaban).', BODY),
+    ]))
 
     story.append(PageBreak())
     story.append(Paragraph(f'Lampiran: daftar lengkap {features_used} kata terpilih', HEADING))
@@ -244,6 +282,8 @@ STEP = ParagraphStyle('step', parent=BODY, leftIndent=16, firstLineIndent=-16, s
 CELL_BODY = ParagraphStyle('cell', fontName=FONT, fontSize=8.8, leading=12, textColor=DARK)
 CELL_HEAD = ParagraphStyle('cellhead', parent=CELL_BODY, fontName='Helvetica-Bold')
 APPENDIX = ParagraphStyle('appendix', fontName=FONT, fontSize=7.4, leading=10.4, textColor=colors.HexColor('#20303a'))
+CAPTION = ParagraphStyle('caption', fontName='Helvetica-Oblique', fontSize=8.4, leading=11.6,
+                         textColor=MUTED, spaceAfter=12)
 
 
 if __name__ == '__main__':
