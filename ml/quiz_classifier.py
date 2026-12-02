@@ -94,72 +94,43 @@ def evaluate(k, X, y, groups, folds, seed):
     }
 
 
-def save_accuracy_figure(trials, baseline, path):
-    """Grafik batang: akurasi tiap konfigurasi jumlah kata + garis batas asal tebak."""
-    labels = ['semua kata' if trial['k'] is None else f"{trial['features']} kata" for trial in trials]
-    values = [trial['accuracy'] for trial in trials]
-    errors = [trial['accuracyStd'] for trial in trials]
-    figure, axes = plt.subplots(figsize=(7.2, 3.6))
-    bars = axes.bar(labels, values, yerr=errors, capsize=4, color='#4c78a8', width=0.55)
-    axes.axhline(baseline, linestyle='--', linewidth=1.2, color='#e45756',
+def save_summary_figure(trials, matrix, labels, baseline, path):
+    """Satu gambar ringkasan: akurasi menurut jumlah kata + matriks konfusi."""
+    figure, (kiri, kanan) = plt.subplots(1, 2, figsize=(11.5, 5.0),
+                                         gridspec_kw={'width_ratios': [1, 1.15]})
+
+    nama = ['semua kata' if trial['k'] is None else f"{trial['features']} kata" for trial in trials]
+    nilai = [trial['accuracy'] for trial in trials]
+    galat = [trial['accuracyStd'] for trial in trials]
+    batang = kiri.bar(nama, nilai, yerr=galat, capsize=4, color='#4c78a8', width=0.55)
+    kiri.axhline(baseline, linestyle='--', linewidth=1.2, color='#e45756',
                  label=f'batas asal tebak ({baseline:.1%})')
-    for bar, value in zip(bars, values):
-        axes.text(bar.get_x() + bar.get_width() / 2, value + 0.02, f'{value:.3f}',
-                  ha='center', fontsize=8.5)
-    axes.set_ylim(0, 1.1)
-    axes.set_xlabel('Jumlah kata yang dipakai (seleksi chi-kuadrat)')
-    axes.set_ylabel('Akurasi')
-    axes.set_title('Akurasi menurut jumlah kata')
-    axes.grid(axis='y', alpha=0.25)
-    axes.legend(fontsize=8, loc='lower right')
-    figure.tight_layout()
-    figure.savefig(path, dpi=150)
-    plt.close(figure)
-    return path
+    for bar, value in zip(batang, nilai):
+        kiri.text(bar.get_x() + bar.get_width() / 2, value + 0.02, f'{value:.3f}',
+                  ha='center', fontsize=8)
+    kiri.set_ylim(0, 1.1)
+    kiri.set_ylabel('Akurasi')
+    kiri.set_xlabel('Jumlah kata (seleksi chi-kuadrat)', fontsize=9)
+    kiri.set_title('Akurasi menurut jumlah kata')
+    kiri.grid(axis='y', alpha=0.25)
+    kiri.legend(fontsize=8, loc='lower right')
 
-
-def save_confusion_figure(matrix, labels, path):
-    """Peta panas matriks konfusi: baris = bidang sebenarnya, kolom = tebakan model."""
-    figure, axes = plt.subplots(figsize=(6.8, 5.8))
-    image = axes.imshow(matrix, cmap='Blues')
-    axes.set_xticks(range(len(labels)), labels, rotation=45, ha='right', fontsize=7.5)
-    axes.set_yticks(range(len(labels)), labels, fontsize=7.5)
-    axes.set_xlabel('Tebakan model')
-    axes.set_ylabel('Bidang sebenarnya')
-    axes.set_title('Matriks konfusi (prediksi di luar lipatan)')
+    peta = kanan.imshow(matrix, cmap='Blues')
+    kanan.set_xticks(range(len(labels)), labels, rotation=45, ha='right', fontsize=6.5)
+    kanan.set_yticks(range(len(labels)), labels, fontsize=6.5)
+    kanan.set_xlabel('Tebakan model', fontsize=9)
+    kanan.set_ylabel('Bidang sebenarnya', fontsize=9)
+    kanan.set_title('Matriks konfusi')
     batas = matrix.max() / 2 if matrix.max() else 1
     for baris in range(len(labels)):
         for kolom in range(len(labels)):
             jumlah = matrix[baris][kolom]
             if jumlah:
-                axes.text(kolom, baris, str(jumlah), ha='center', va='center', fontsize=7.5,
-                          color='white' if jumlah > batas else '#20303a')
-    figure.colorbar(image, ax=axes, shrink=0.85)
+                kanan.text(kolom, baris, str(jumlah), ha='center', va='center', fontsize=6.5,
+                           color='white' if jumlah > batas else '#20303a')
+    figure.colorbar(peta, ax=kanan, shrink=0.85)
     figure.tight_layout()
-    figure.savefig(path, dpi=150)
-    plt.close(figure)
-    return path
-
-
-def save_per_class_figure(report, labels, path):
-    """Grafik batang berkelompok: precision, recall, dan F1 tiap bidang."""
-    precision = [report[label]['precision'] for label in labels]
-    recall = [report[label]['recall'] for label in labels]
-    f1 = [report[label]['f1-score'] for label in labels]
-    posisi = np.arange(len(labels))
-    lebar = 0.26
-    figure, axes = plt.subplots(figsize=(8.6, 4.0))
-    axes.bar(posisi - lebar, precision, lebar, label='precision', color='#4c78a8')
-    axes.bar(posisi, recall, lebar, label='recall', color='#f58518')
-    axes.bar(posisi + lebar, f1, lebar, label='F1', color='#54a24b')
-    axes.set_xticks(posisi, labels, rotation=30, ha='right', fontsize=8)
-    axes.set_ylim(0, 1.08)
-    axes.set_ylabel('Nilai')
-    axes.set_title('Kualitas per bidang studi')
-    axes.grid(axis='y', alpha=0.25)
-    axes.legend(fontsize=8, ncol=3, loc='lower right')
-    figure.tight_layout()
-    figure.savefig(path, dpi=150)
+    figure.savefig(path, dpi=160)
     plt.close(figure)
     return path
 
@@ -256,12 +227,8 @@ def main():
     if not args.no_figures:
         os.makedirs(args.figures_dir, exist_ok=True)
         figure_paths = [
-            save_accuracy_figure(trials, base['majorityBaseline'],
-                                 os.path.join(args.figures_dir, 'akurasi-vs-jumlah-kata.png')),
-            save_confusion_figure(matrix, labels,
-                                  os.path.join(args.figures_dir, 'matriks-konfusi.png')),
-            save_per_class_figure(report, labels,
-                                  os.path.join(args.figures_dir, 'per-bidang.png')),
+            save_summary_figure(trials, matrix, labels, base['majorityBaseline'],
+                                os.path.join(args.figures_dir, 'ringkasan.png')),
         ]
 
     with open(args.features_out, 'w', encoding='utf-8') as handle:

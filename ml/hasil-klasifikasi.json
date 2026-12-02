@@ -1340,8 +1340,6 @@
     ]
   },
   "figures": [
-    "ml/figures\\akurasi-vs-jumlah-kata.png",
-    "ml/figures\\matriks-konfusi.png",
-    "ml/figures\\per-bidang.png"
+    "ml/figures\\ringkasan.png"
   ]
 }

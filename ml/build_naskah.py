@@ -224,21 +224,17 @@ def main():
 
     story.append(Paragraph('4. Visualisasi hasil', HEADING))
     story.append(Paragraph(
-        'Ketiga grafik berikut dibuat otomatis oleh <font face="Courier" size="8">ml/quiz_classifier.py</font> '
+        'Gambar berikut dibuat otomatis oleh <font face="Courier" size="8">ml/quiz_classifier.py</font> '
         'dari hasil pengujian, jadi angkanya selalu sama dengan tabel di atas.', BODY))
-    for path, width, caption in [
-        ('akurasi-vs-jumlah-kata.png', 15.0,
-         '<b>Gambar 1.</b> Akurasi menurut jumlah kata yang dipakai. Garis putus-putus merah adalah batas kalau '
-         'model hanya menebak kelas terbanyak. Garis error di tiap batang menunjukkan naik-turun antar lipatan.'),
-        ('matriks-konfusi.png', 11.5,
-         '<b>Gambar 2.</b> Matriks konfusi: baris adalah bidang sebenarnya, kolom adalah tebakan model. Angka besar '
-         'di diagonal berarti tebakan tepat; angka di luar diagonal menunjukkan bidang yang tertukar.'),
-        ('per-bidang.png', 15.0,
-         '<b>Gambar 3.</b> Precision, recall, dan F1 untuk setiap bidang. Ketiganya penting karena jumlah soal tiap '
-         'bidang tidak sama, sehingga akurasi saja bisa menutupi bidang yang jarang muncul.'),
-    ]:
-        for element in figure_block(os.path.join(args.figures_dir, path), width, caption):
-            story.append(element)
+    for element in figure_block(
+        os.path.join(args.figures_dir, 'ringkasan.png'), 17.0,
+        '<b>Gambar 1.</b> Kiri: akurasi menurut jumlah kata yang dipakai — garis tegak kecil di puncak batang '
+        'menunjukkan naik-turun antar lipatan pengujian, dan garis putus-putus merah adalah batas kalau model '
+        'hanya menebak kelas terbanyak (29,89%). Kanan: matriks konfusi, baris adalah bidang sebenarnya dan '
+        'kolom adalah tebakan model; angka di diagonal berarti tebakan tepat, angka di luar diagonal berarti '
+        'bidang yang tertukar.'
+    ):
+        story.append(element)
 
     story.append(KeepTogether([
         Paragraph('5. Catatan', HEADING),
